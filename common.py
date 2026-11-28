@@ -1,4 +1,6 @@
-
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 TRAIN_FILE = "data/KDDTrain+.txt"
 TEST_FILE = "data/KDDTest+.txt"
@@ -39,3 +41,21 @@ for name in access_attacks:
     ATTACK_CATEGORY[name] = "Access Attacks"
 for name in privilege_attacks:
     ATTACK_CATEGORY[name] = "Privilege Attacks"
+
+def load(path):
+    df = pd.read_csv(path, header=None, names=COLUMNS)
+
+    for name in df["attack"].unique():
+        if name not in ATTACK_CATEGORY:
+            raise ValueError(f"'{name}' is missing from ATTACK_CATEGORY")
+
+    df["category"] = df["attack"].map(ATTACK_CATEGORY)
+
+    return df
+
+def make_feature_prep():
+
+    return ColumnTransformer([
+        ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False ), CATEGORICAL_FEATURES),
+        ("num", StandardScaler(), NUMERIC_FEATURES),
+    ])
