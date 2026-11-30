@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.naive_bayes import GaussianNB
-from sklearn.metrics import f1_score
+from sklearn.metrics import f1_score, classification_report, ConfusionMatrixDisplay
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
 import joblib
@@ -73,4 +73,27 @@ def main():
     pred = brain.predict(X_test)
 
     joblib.dump({"pipeline": brain, "model_name": best_name}, BRAIN_FILE)
-    print(f"Saved the brain to {BRAIN_FILE}")
+    print(f"Saved the brain to {BRAIN_FILE}\n")
+    print("Classification Report:\n", classification_report(y_test, pred, labels=CLASSES, zero_division=0))
+
+
+    ConfusionMatrixDisplay.from_predictions(y_test, pred, labels=CLASSES, cmap="Blues", xticks_rotation=45)
+    plt.title(f"{best_name} on KDDTest+")
+    plt.tight_layout()
+    plt.savefig("outputs/confusion_matrix.png", dpi=300)
+    plt.close()
+
+    ax = table[["cv_macro_f1", "test_macro_f1"]].plot.bar(
+        rot=0, ylim=(0, 1.1), color=["#257de0", "#f47230"], edgecolor="white", linewidth=2)
+    
+    for bars in ax.containers:
+        ax.bar_label(bars, fmt="%.2f")  # write the value on top of each bar
+    ax.legend(["Cross-validation (training file)", "KDDTest+ (test file)"])
+    ax.set_ylabel("Macro-F1")
+    ax.set_title("Macro-F1 per model: cross-validation vs test")
+    plt.tight_layout()  
+    plt.savefig("outputs/macro_f1.png", dpi=300)
+    plt.close()
+
+if __name__ == "__main__":
+    main()

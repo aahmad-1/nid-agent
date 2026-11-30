@@ -1,0 +1,4 @@
+,cv_macro_f1,test_accuracy,test_macro_f1
+Decision Tree,0.8988,0.7398,0.5087
+Random Forest,0.9445,0.7472,0.5171
+Gaussian Naive Bayes,0.4223,0.473,0.3299
