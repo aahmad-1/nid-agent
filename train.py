@@ -9,6 +9,7 @@ from sklearn.naive_bayes import GaussianNB
 from sklearn.metrics import f1_score
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
+import joblib
 
 
 SEED = 42
@@ -55,6 +56,21 @@ def main():
         print(f"{name}: CV macro-F1 {results[name]['cv_macro_f1']:.4f}, "
               f"test macro-F1 {results[name]['test_macro_f1']:.4f}")
 
-    results = pd.DataFrame(results).T  # 1 row per model
-    results.round(4).to_csv("outputs/model_comparison.csv")
-    print("\n", results.round(4))
+    table = pd.DataFrame(results).T  # 1 row per model
+    table.round(4).to_csv("outputs/model_comparison.csv")
+    print("\n", table.round(4))
+
+    # accuracy hides missed rare attacks, so best model chosen by its cross validation macro-F1
+    best_name = ""
+    best_score = 0
+    for name, scores in results.items():
+        if scores["cv_macro_f1"] > best_score:
+            best_name = name
+            best_score = scores["cv_macro_f1"]
+    print(f"\nBest model chosen by cross-validated macro-F1: {best_name}")
+
+    brain = pipelines[best_name]
+    pred = brain.predict(X_test)
+
+    joblib.dump({"pipeline": brain, "model_name": best_name}, BRAIN_FILE)
+    print(f"Saved the brain to {BRAIN_FILE}")
