@@ -14,7 +14,7 @@ BAN_AT = 5              # 5th violation -> permanent ban
 BLOCK_LENGTH = 1000     # a temporary block lasts 1,000 connections
 SEVERE = {"DoS", "Access Attacks", "Privilege Attacks"}
 PER_ATTACKER = 20      # connections per attacker IP
-QUIET = False          # True = hide admin ban notices
+QUIET = True          # True = hide admin ban notices
 
 STOP = {"block", "drop", "ban"}   # actions that stop a connection
 
@@ -90,3 +90,103 @@ def decide(ip_memory, pred, conf, t):
         return "block"
     return "watch"
 
+
+
+def run_agent(stream, quiet=False):
+    """The agent loop: for each connection, decide with the IP's memory, act, and log it."""
+    memory = {}   # src_ip -> that IP's memory
+    log = []      # one entry per connection
+
+    for t, row in enumerate(stream.itertuples(index=False)):
+        # First time we see this IP: give it a fresh, empty memory
+        if row.src_ip not in memory:
+            memory[row.src_ip] = {"violations": 0, "blocked_until": 0, "banned": False}
+
+        # Decide (perceive was done earlier: row.pred and row.conf)
+        action = decide(memory[row.src_ip], row.pred, row.conf, t)
+
+        # Act: a ban also notifies the admin
+        if action == "ban" and not quiet:
+            print(f"ADMIN NOTICE: {row.src_ip} permanently banned (connection {t})")
+
+        # Log everything, including the true label, for grading later
+        log.append({"t": t, "src_ip": row.src_ip, "attack": row.attack,
+                    "category": row.category, "pred": row.pred,
+                    "conf": row.conf, "action": action})
+
+    return pd.DataFrame(log), memory
+
+
+def evaluate(log, memory):
+    """Grade the agent against the true labels & compare it with the brain alone."""
+    log = log.copy()
+    log["brain_stop"] = log["pred"] != "Normal"     # brain alone: stops anything it calls an attack
+    log["agent_stop"] = log["action"].isin(STOP)    # agent: stops if block / drop / ban
+    is_attack = log["category"] != "Normal"         # the true answer
+
+    # Share of attacks stopped, per attack category (for Figure 2b)
+    per_type = log[is_attack].groupby("category")[["brain_stop", "agent_stop"]].mean()
+
+    office = [ip for ip in memory if ip.startswith("192.168.")]
+    attackers = [ip for ip in memory if ip.startswith("10.66.")]
+
+    summary = {
+        "attacks stopped, brain alone": log.loc[is_attack, "brain_stop"].mean(),
+        "attacks stopped, agent": log.loc[is_attack, "agent_stop"].mean(),
+        "normal wrongly stopped, brain alone": log.loc[~is_attack, "brain_stop"].mean(),
+        "normal wrongly stopped, agent": log.loc[~is_attack, "agent_stop"].mean(),
+        "office IPs ever blocked": sum(memory[ip]["blocked_until"] > 0 for ip in office),
+        "office IPs banned": sum(memory[ip]["banned"] for ip in office),
+        "attacker IPs banned": sum(memory[ip]["banned"] for ip in attackers),
+    }
+    return summary, per_type
+
+
+def plot_stopped(per_type, path="outputs/agent_vs_brain_per_type.png"):
+    """Figure 1 : share of attacks stopped per category, brain alone vs agent."""
+    os.makedirs("outputs", exist_ok=True)       # create outputs/ if missing
+    per_type = per_type.reindex(CLASSES[1:])    # bars in order: DoS, Probe, Access, Privilege
+
+    ax = (per_type * 100).plot.bar(color=["#257de0", "#f47230"], width=0.7,
+                                   edgecolor="white", linewidth=2, figsize=(7, 4.5), rot=0)
+    for bars in ax.containers:
+        ax.bar_label(bars, fmt="%.0f%%", fontsize=10)   # e.g. "68%" on top of each bar
+
+    ax.legend(["Brain alone", "Agent (brain + memory + rules)"], frameon=False)
+    ax.set_ylabel("Attacks stopped (%)")
+    ax.set_xlabel("")
+    ax.set_ylim(0, 110)
+    ax.set_title("Attacks stopped per category on KDDTest+")
+    ax.spines[["top", "right"]].set_visible(False)       
+
+    plt.tight_layout()
+    plt.savefig(path, dpi=200)   
+    plt.close()
+
+
+def main():
+    brain = load_brain()
+    print(f"Brain: {brain['model_name']}")
+
+    stream = traffic_stream(load(TEST_FILE), per_attacker=PER_ATTACKER)
+    stream = perceive(brain, stream)
+    log, memory = run_agent(stream, quiet=QUIET)
+    summary, per_type = evaluate(log, memory)
+
+    print("\nResults")
+    for name, value in summary.items():
+        if isinstance(value, float):
+            print(f"  {name}: {value:.1%}")   # 0.684 -> 68.4%
+        else:
+            print(f"  {name}: {value}")       # counts stay as numbers
+    print()
+    print(per_type.round(2))
+
+    os.makedirs("logs", exist_ok=True)
+    log.to_csv("logs/decisions.csv", index=False)
+    plot_stopped(per_type)
+    print("\nSaved logs/decisions.csv and outputs/agent_vs_brain_per_type.png")
+
+
+if __name__ == "__main__":
+    main()
